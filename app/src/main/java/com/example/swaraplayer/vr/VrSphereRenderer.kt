@@ -26,9 +26,22 @@ class VrSphereRenderer(
     private var textureId: Int = 0
     private var surfaceTexture: SurfaceTexture? = null
     private var updateSurface = false
+    private var rebuildMeshRequested = false
+
+    private var screenWidth: Int = 1
+    private var screenHeight: Int = 1
 
     var glSurfaceView: GLSurfaceView? = null
+
     var projectionMode: VrProjectionMode = VrProjectionMode.VR_360
+        set(value) {
+            if (field != value) {
+                field = value
+                rebuildMeshRequested = true
+                glSurfaceView?.requestRender()
+            }
+        }
+
     var ipdOffset: Float = 0.03f // Interpupillary distance offset
     var resetRecenterRequested: Boolean = false
 
@@ -46,6 +59,7 @@ class VrSphereRenderer(
     private var positionHandle: Int = 0
     private var texCoordHandle: Int = 0
     private var mvpMatrixHandle: Int = 0
+    private var texMatrixHandle: Int = 0
     private var texScaleOffsetHandle: Int = 0
 
     private var vertexBuffer: FloatBuffer? = null
@@ -72,6 +86,8 @@ class VrSphereRenderer(
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
         surfaceTexture = SurfaceTexture(textureId)
         surfaceTexture?.setOnFrameAvailableListener(this)
@@ -82,7 +98,9 @@ class VrSphereRenderer(
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES20.glViewport(0, 0, width, height)
+        screenWidth = width.coerceAtLeast(1)
+        screenHeight = height.coerceAtLeast(1)
+        GLES20.glViewport(0, 0, screenWidth, screenHeight)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -92,6 +110,11 @@ class VrSphereRenderer(
                 surfaceTexture?.getTransformMatrix(transformMatrix)
                 updateSurface = false
             }
+        }
+
+        if (rebuildMeshRequested) {
+            buildMesh()
+            rebuildMeshRequested = false
         }
 
         if (resetRecenterRequested) {
@@ -105,21 +128,20 @@ class VrSphereRenderer(
         // Compute Recenter x Head Sensor Rotation Matrix
         Matrix.multiplyMM(tempHeadMatrix, 0, recenterMatrix, 0, headMatrix, 0)
 
-        val screenWidth = 1920
-        val screenHeight = 1080
+        val halfWidth = (screenWidth / 2).coerceAtLeast(1)
 
         // Left Eye Viewport (Left half of screen)
-        GLES20.glViewport(0, 0, screenWidth / 2, screenHeight)
+        GLES20.glViewport(0, 0, halfWidth, screenHeight)
         renderEye(tempHeadMatrix, -ipdOffset, isRightEye = false)
 
         // Right Eye Viewport (Right half of screen)
-        GLES20.glViewport(screenWidth / 2, 0, screenWidth / 2, screenHeight)
+        GLES20.glViewport(halfWidth, 0, halfWidth, screenHeight)
         renderEye(tempHeadMatrix, ipdOffset, isRightEye = true)
     }
 
     private fun renderEye(headRot: FloatArray, eyeOffset: Float, isRightEye: Boolean) {
-        val aspect = 0.8f
-        Matrix.perspectiveM(projMatrix, 0, 75f, aspect, 0.1f, 100f)
+        val eyeAspect = (screenWidth / 2f) / screenHeight.toFloat()
+        Matrix.perspectiveM(projMatrix, 0, 75f, eyeAspect, 0.1f, 100f)
 
         Matrix.setIdentityM(viewMatrix, 0)
         Matrix.translateM(viewMatrix, 0, eyeOffset, 0f, 0f)
@@ -129,6 +151,7 @@ class VrSphereRenderer(
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, modelMatrix, 0)
 
         GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(texMatrixHandle, 1, false, transformMatrix, 0)
 
         // Adjust Texture Coordinate Scale & Offset for 3D Side-by-Side (SBS) videos
         val uScale = if (projectionMode == VrProjectionMode.VR_180_SBS) 0.5f else 1.0f
@@ -168,10 +191,12 @@ class VrSphereRenderer(
             attribute vec2 aTexCoord;
             varying vec2 vTexCoord;
             uniform mat4 uMVPMatrix;
+            uniform mat4 uTexMatrix;
             uniform vec2 uTexScaleOffset;
             void main() {
                 gl_Position = uMVPMatrix * aPosition;
-                vTexCoord = vec2(aTexCoord.x * uTexScaleOffset.x + uTexScaleOffset.y, aTexCoord.y);
+                vec2 scaledUv = vec2(aTexCoord.x * uTexScaleOffset.x + uTexScaleOffset.y, aTexCoord.y);
+                vTexCoord = (uTexMatrix * vec4(scaledUv, 0.0, 1.0)).xy;
             }
         """.trimIndent()
 
@@ -197,6 +222,7 @@ class VrSphereRenderer(
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         texCoordHandle = GLES20.glGetAttribLocation(program, "aTexCoord")
         mvpMatrixHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix")
+        texMatrixHandle = GLES20.glGetUniformLocation(program, "uTexMatrix")
         texScaleOffsetHandle = GLES20.glGetUniformLocation(program, "uTexScaleOffset")
     }
 
@@ -208,30 +234,31 @@ class VrSphereRenderer(
     }
 
     private fun buildMesh() {
-        val sphereRadius = 15f
-        val slices = 36
-        val stacks = 18
-
         val vertices = mutableListOf<Float>()
         val texCoords = mutableListOf<Float>()
 
-        for (i in 0 until stacks) {
-            val phi1 = (Math.PI * i / stacks).toFloat()
-            val phi2 = (Math.PI * (i + 1) / stacks).toFloat()
-
-            for (j in 0 until slices) {
-                val theta1 = (2 * Math.PI * j / slices).toFloat()
-                val theta2 = (2 * Math.PI * (j + 1) / slices).toFloat()
+        when (projectionMode) {
+            VrProjectionMode.CINEMA_2D -> {
+                // Flat 16:9 Quad Screen in 3D Space
+                val halfW = 4.8f
+                val halfH = 2.7f
+                val z = -6.0f
 
                 // Triangle 1
-                addVertex(vertices, texCoords, sphereRadius, phi1, theta1, slices, stacks, i, j)
-                addVertex(vertices, texCoords, sphereRadius, phi2, theta1, slices, stacks, i + 1, j)
-                addVertex(vertices, texCoords, sphereRadius, phi1, theta2, slices, stacks, i, j + 1)
+                addQuadVertex(vertices, texCoords, -halfW, halfH, z, 0f, 0f)
+                addQuadVertex(vertices, texCoords, -halfW, -halfH, z, 0f, 1f)
+                addQuadVertex(vertices, texCoords, halfW, halfH, z, 1f, 0f)
 
                 // Triangle 2
-                addVertex(vertices, texCoords, sphereRadius, phi1, theta2, slices, stacks, i, j + 1)
-                addVertex(vertices, texCoords, sphereRadius, phi2, theta1, slices, stacks, i + 1, j)
-                addVertex(vertices, texCoords, sphereRadius, phi2, theta2, slices, stacks, i + 1, j + 1)
+                addQuadVertex(vertices, texCoords, halfW, halfH, z, 1f, 0f)
+                addQuadVertex(vertices, texCoords, -halfW, -halfH, z, 0f, 1f)
+                addQuadVertex(vertices, texCoords, halfW, -halfH, z, 1f, 1f)
+            }
+            VrProjectionMode.VR_180_SBS -> {
+                buildSphereMesh(vertices, texCoords, radius = 15f, slices = 36, stacks = 18, startTheta = -Math.PI / 2, maxTheta = Math.PI)
+            }
+            VrProjectionMode.VR_360 -> {
+                buildSphereMesh(vertices, texCoords, radius = 15f, slices = 36, stacks = 18, startTheta = 0.0, maxTheta = 2.0 * Math.PI)
             }
         }
 
@@ -254,12 +281,58 @@ class VrSphereRenderer(
         }
     }
 
-    private fun addVertex(
+    private fun buildSphereMesh(
+        vertices: MutableList<Float>,
+        texCoords: MutableList<Float>,
+        radius: Float,
+        slices: Int,
+        stacks: Int,
+        startTheta: Double,
+        maxTheta: Double,
+    ) {
+        for (i in 0 until stacks) {
+            val phi1 = (Math.PI * i / stacks).toDouble()
+            val phi2 = (Math.PI * (i + 1) / stacks).toDouble()
+
+            for (j in 0 until slices) {
+                val theta1 = startTheta + (maxTheta * j / slices)
+                val theta2 = startTheta + (maxTheta * (j + 1) / slices)
+
+                // Triangle 1
+                addSphereVertex(vertices, texCoords, radius, phi1, theta1, slices, stacks, i, j)
+                addSphereVertex(vertices, texCoords, radius, phi2, theta1, slices, stacks, i + 1, j)
+                addSphereVertex(vertices, texCoords, radius, phi1, theta2, slices, stacks, i, j + 1)
+
+                // Triangle 2
+                addSphereVertex(vertices, texCoords, radius, phi1, theta2, slices, stacks, i, j + 1)
+                addSphereVertex(vertices, texCoords, radius, phi2, theta1, slices, stacks, i + 1, j)
+                addSphereVertex(vertices, texCoords, radius, phi2, theta2, slices, stacks, i + 1, j + 1)
+            }
+        }
+    }
+
+    private fun addQuadVertex(
+        verts: MutableList<Float>,
+        texs: MutableList<Float>,
+        x: Float,
+        y: Float,
+        z: Float,
+        u: Float,
+        v: Float,
+    ) {
+        verts.add(x)
+        verts.add(y)
+        verts.add(z)
+        texs.add(u)
+        texs.add(v)
+    }
+
+    private fun addSphereVertex(
         verts: MutableList<Float>,
         texs: MutableList<Float>,
         r: Float,
-        phi: Float,
-        theta: Float,
+        phi: Double,
+        theta: Double,
         slices: Int,
         stacks: Int,
         stackIdx: Int,
@@ -273,8 +346,8 @@ class VrSphereRenderer(
         verts.add(y)
         verts.add(z)
 
-        val u = sliceIdx.toFloat() / slices
-        val v = stackIdx.toFloat() / stacks
+        val u = 1f - (sliceIdx.toFloat() / slices)
+        val v = 1f - (stackIdx.toFloat() / stacks)
         texs.add(u)
         texs.add(v)
     }
