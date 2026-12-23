@@ -78,7 +78,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.swaraplayer.ui.components.formatTime
@@ -290,9 +289,9 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                                 Text(videoTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
 
-                            // Crop / Zoom Scale Selector Pill
-                            val cropScales = listOf(1.0f, 1.15f, 1.30f, 0.85f)
-                            val cropLabels = listOf("Crop 100%", "Crop 115%", "Crop 130%", "Crop 85%")
+                            // Irusu Monster VR Calibrated Crop Scale Selector Pill
+                            val cropScales = listOf(1.15f, 1.0f, 1.30f, 0.85f)
+                            val cropLabels = listOf("Irusu Monster VR (115%)", "Crop 100%", "Crop 130%", "Crop 85%")
                             var currentCropIdx by remember { mutableIntStateOf(0) }
 
                             Surface(
@@ -445,11 +444,12 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    // Minimal Headphone Controls Interception
+    // Minimal Headphone & Irusu Monster VR Trigger Button Key Interception
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val player = exoPlayer ?: return super.onKeyDown(keyCode, event)
         return when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> {
                 if (player.isPlaying) player.pause() else player.play()
                 true
             }

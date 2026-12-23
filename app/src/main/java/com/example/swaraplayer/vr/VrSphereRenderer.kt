@@ -48,7 +48,8 @@ class VrSphereRenderer(
             glSurfaceView?.requestRender()
         }
 
-    var ipdOffset: Float = 0.03f // Interpupillary distance offset
+    // Default IPD offset calibrated for Irusu Monster VR 42mm HD Lenses (58mm - 72mm IPD range)
+    var ipdOffset: Float = 0.032f
     var resetRecenterRequested: Boolean = false
 
     // Head orientation matrix from Gyro Rotation Vector
