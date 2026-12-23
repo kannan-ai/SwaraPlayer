@@ -27,6 +27,7 @@ class VrSphereRenderer(
     private var surfaceTexture: SurfaceTexture? = null
     private var updateSurface = false
 
+    var glSurfaceView: GLSurfaceView? = null
     var projectionMode: VrProjectionMode = VrProjectionMode.VR_360
     var ipdOffset: Float = 0.03f // Interpupillary distance offset
     var resetRecenterRequested: Boolean = false
@@ -147,10 +148,12 @@ class VrSphereRenderer(
         synchronized(this) {
             updateSurface = true
         }
+        glSurfaceView?.requestRender()
     }
 
     fun updateHeadRotation(rotationMatrix: FloatArray) {
         System.arraycopy(rotationMatrix, 0, headMatrix, 0, 16)
+        glSurfaceView?.requestRender()
     }
 
     private fun initShaders() {

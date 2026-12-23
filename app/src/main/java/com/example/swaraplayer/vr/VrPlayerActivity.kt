@@ -200,8 +200,9 @@ fun VrGLSurfaceView(
         factory = { ctx ->
             GLSurfaceView(ctx).apply {
                 setEGLContextClientVersion(2)
+                renderer.glSurfaceView = this
                 setRenderer(renderer)
-                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             }
         },
         modifier = Modifier.fillMaxSize(),
