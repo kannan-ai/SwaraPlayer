@@ -1,5 +1,6 @@
 package com.example.swaraplayer.vr
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -13,7 +14,9 @@ import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.WindowManager
 import android.widget.Toast
@@ -28,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -123,7 +127,7 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
             Toast.makeText(this, "Gyroscope sensor unavailable on this device", Toast.LENGTH_SHORT).show()
         }
 
-        // Initialize ExoPlayer with try-catch guard
+        // Initialize ExoPlayer with AudioAttributes & Becoming Noisy disconnect handling
         try {
             val audioAttributes = AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -162,7 +166,6 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                         }
                     },
                     onSurfaceTextureReady = { surfaceTexture ->
-                        // Crucial fix: surfaceTexture is created on GLThread, dispatch setVideoSurface to Main UI Thread!
                         runOnUiThread {
                             try {
                                 val surface = Surface(surfaceTexture)
@@ -171,6 +174,14 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                                 Log.e("VR_CRASH", "Failed to set ExoPlayer video surface", e)
                             }
                         }
+                    },
+                    onTap = {
+                        exoPlayer?.let { p ->
+                            if (p.isPlaying) p.pause() else p.play()
+                        }
+                    },
+                    onDoubleTap = {
+                        vrRenderer?.resetRecenterRequested = true
                     },
                 )
             }
@@ -211,7 +222,7 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    // Hardware Bluetooth Neckband / Headset Key Interception
+    // Minimal Headphone Controls Interception
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val player = exoPlayer ?: return super.onKeyDown(keyCode, event)
         return when (keyCode) {
@@ -219,28 +230,41 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                 if (player.isPlaying) player.pause() else player.play()
                 true
             }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                player.seekTo((player.currentPosition + 10000L).coerceAtMost(player.duration))
-                true
-            }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                player.seekTo((player.currentPosition - 10000L).coerceAtLeast(0L))
-                true
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                super.onKeyDown(keyCode, event)
             }
             else -> super.onKeyDown(keyCode, event)
         }
     }
 }
 
+@SuppressLint("ClickableViewAccessibility")
 @Composable
 fun VrGLSurfaceView(
     onRendererCreated: (VrSphereRenderer) -> Unit,
     onSurfaceTextureReady: (SurfaceTexture) -> Unit,
+    onTap: () -> Unit,
+    onDoubleTap: () -> Unit,
 ) {
+    val context = LocalContext.current
     val renderer = remember {
         VrSphereRenderer { surfaceTexture ->
             onSurfaceTextureReady(surfaceTexture)
         }.also { onRendererCreated(it) }
+    }
+
+    val gestureDetector = remember {
+        GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                onTap()
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                onDoubleTap()
+                return true
+            }
+        })
     }
 
     AndroidView(
@@ -250,6 +274,10 @@ fun VrGLSurfaceView(
                 renderer.glSurfaceView = this
                 setRenderer(renderer)
                 renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+
+                setOnTouchListener { _, event ->
+                    gestureDetector.onTouchEvent(event)
+                }
             }
         },
         modifier = Modifier.fillMaxSize(),

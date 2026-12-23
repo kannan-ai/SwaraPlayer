@@ -245,14 +245,14 @@ class VrSphereRenderer(
                 val z = -6.0f
 
                 // Triangle 1
-                addQuadVertex(vertices, texCoords, -halfW, halfH, z, 0f, 0f)
-                addQuadVertex(vertices, texCoords, -halfW, -halfH, z, 0f, 1f)
-                addQuadVertex(vertices, texCoords, halfW, halfH, z, 1f, 0f)
+                addQuadVertex(vertices, texCoords, -halfW, halfH, z, 0f, 1f)
+                addQuadVertex(vertices, texCoords, -halfW, -halfH, z, 0f, 0f)
+                addQuadVertex(vertices, texCoords, halfW, halfH, z, 1f, 1f)
 
                 // Triangle 2
-                addQuadVertex(vertices, texCoords, halfW, halfH, z, 1f, 0f)
-                addQuadVertex(vertices, texCoords, -halfW, -halfH, z, 0f, 1f)
-                addQuadVertex(vertices, texCoords, halfW, -halfH, z, 1f, 1f)
+                addQuadVertex(vertices, texCoords, halfW, halfH, z, 1f, 1f)
+                addQuadVertex(vertices, texCoords, -halfW, -halfH, z, 0f, 0f)
+                addQuadVertex(vertices, texCoords, halfW, -halfH, z, 1f, 0f)
             }
             VrProjectionMode.VR_180_SBS -> {
                 buildSphereMesh(vertices, texCoords, radius = 15f, slices = 36, stacks = 18, startTheta = -Math.PI / 2, maxTheta = Math.PI)
@@ -346,8 +346,8 @@ class VrSphereRenderer(
         verts.add(y)
         verts.add(z)
 
-        val u = 1f - (sliceIdx.toFloat() / slices)
-        val v = 1f - (stackIdx.toFloat() / stacks)
+        val u = sliceIdx.toFloat() / slices
+        val v = stackIdx.toFloat() / stacks
         texs.add(u)
         texs.add(v)
     }
