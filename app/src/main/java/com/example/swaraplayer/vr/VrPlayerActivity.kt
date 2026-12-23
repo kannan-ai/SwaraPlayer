@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CenterFocusWeak
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,7 +83,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.swaraplayer.ui.components.formatTime
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 @OptIn(UnstableApi::class)
 fun launchVrPlayer(
@@ -274,18 +274,46 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                             .background(Color.Black.copy(alpha = 0.45f))
                             .padding(24.dp),
                     ) {
-                        // Top Bar: Back & Title
+                        // Top Bar: Back, Title, & Crop Scale Button
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .align(Alignment.TopStart),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            IconButton(onClick = { finish() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { finish() }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(videoTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(videoTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+
+                            // Crop / Zoom Scale Selector Pill
+                            val cropScales = listOf(1.0f, 1.15f, 1.30f, 0.85f)
+                            val cropLabels = listOf("Crop 100%", "Crop 115%", "Crop 130%", "Crop 85%")
+                            var currentCropIdx by remember { mutableIntStateOf(0) }
+
+                            Surface(
+                                color = Color.White.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.clickable {
+                                    currentCropIdx = (currentCropIdx + 1) % cropScales.size
+                                    val scaleVal = cropScales[currentCropIdx]
+                                    vrRenderer?.vrZoomScale = scaleVal
+                                    Toast.makeText(this@VrPlayerActivity, cropLabels[currentCropIdx], Toast.LENGTH_SHORT).show()
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Crop, contentDescription = "Crop", tint = Color(0xFFE57A22), modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(cropLabels[currentCropIdx], color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
 
                         // Center Controls: Rewind (-10s), Play/Pause, Fast Forward (+10s), Recenter

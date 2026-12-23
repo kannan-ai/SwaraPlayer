@@ -42,6 +42,12 @@ class VrSphereRenderer(
             }
         }
 
+    var vrZoomScale: Float = 1.0f
+        set(value) {
+            field = value
+            glSurfaceView?.requestRender()
+        }
+
     var ipdOffset: Float = 0.03f // Interpupillary distance offset
     var resetRecenterRequested: Boolean = false
 
@@ -141,7 +147,8 @@ class VrSphereRenderer(
 
     private fun renderEye(headRot: FloatArray, eyeOffset: Float, isRightEye: Boolean) {
         val eyeAspect = (screenWidth / 2f) / screenHeight.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 75f, eyeAspect, 0.1f, 100f)
+        val fov = (75f / vrZoomScale).coerceIn(40f, 100f)
+        Matrix.perspectiveM(projMatrix, 0, fov, eyeAspect, 0.1f, 100f)
 
         Matrix.setIdentityM(viewMatrix, 0)
         Matrix.translateM(viewMatrix, 0, eyeOffset, 0f, 0f)
