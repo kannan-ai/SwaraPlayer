@@ -34,6 +34,14 @@
         </provider>
 
         <activity
+            android:name=".vr.VrPlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="VR Theater"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.SwaraPlayer" />
+
+        <activity
             android:name=".MainActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode|density|layoutDirection"
             android:exported="true"

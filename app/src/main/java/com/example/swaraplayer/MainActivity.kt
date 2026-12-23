@@ -56,6 +56,7 @@ import com.example.swaraplayer.ui.MusicPlayerScreen
 import com.example.swaraplayer.ui.ProVideoPlayer
 import com.example.swaraplayer.ui.SearchScreen
 import com.example.swaraplayer.ui.VideoLibraryScreen
+import com.example.swaraplayer.ui.VrModeScreen
 import com.example.swaraplayer.ui.components.AppBottomNavigationBar
 import com.example.swaraplayer.ui.components.AppNavTab
 import com.example.swaraplayer.ui.theme.LocalAppColors
@@ -297,19 +298,25 @@ class MainActivity : ComponentActivity() {
                                                 onNavigateBack = { finish() },
                                             )
                                         }
-                                        AppNavTab.SEARCH -> {
-                                            SearchScreen(
-                                                viewModel = viewModel,
-                                                onSelectVideo = { video -> activeVideo = video },
-                                                onOpenExpandedPlayer = { isExpandedMusicPlayerOpen = true },
-                                            )
-                                        }
                                         AppNavTab.MUSIC -> {
                                             MusicPlayerScreen(
                                                 viewModel = viewModel,
                                                 onOpenExpandedPlayer = { isExpandedMusicPlayerOpen = true },
                                                 onOpenSettings = { currentNavTab = AppNavTab.SETTINGS },
                                                 onNavigateBack = { currentNavTab = AppNavTab.LOCAL },
+                                            )
+                                        }
+                                        AppNavTab.VR -> {
+                                            VrModeScreen(
+                                                viewModel = viewModel,
+                                                onNavigateBack = { currentNavTab = AppNavTab.LOCAL },
+                                            )
+                                        }
+                                        AppNavTab.SEARCH -> {
+                                            SearchScreen(
+                                                viewModel = viewModel,
+                                                onSelectVideo = { video -> activeVideo = video },
+                                                onOpenExpandedPlayer = { isExpandedMusicPlayerOpen = true },
                                             )
                                         }
                                         AppNavTab.SETTINGS -> {
