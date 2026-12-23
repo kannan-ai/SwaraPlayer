@@ -46,6 +46,7 @@ class VrSphereRenderer(
     private var positionHandle: Int = 0
     private var texCoordHandle: Int = 0
     private var mvpMatrixHandle: Int = 0
+    private var texScaleOffsetHandle: Int = 0
 
     private var vertexBuffer: FloatBuffer? = null
     private var texCoordBuffer: FloatBuffer? = null
@@ -107,16 +108,16 @@ class VrSphereRenderer(
         val screenWidth = 1920
         val screenHeight = 1080
 
-        // Left Eye Viewport
+        // Left Eye Viewport (Left half of screen)
         GLES20.glViewport(0, 0, screenWidth / 2, screenHeight)
-        renderEye(tempHeadMatrix, -ipdOffset)
+        renderEye(tempHeadMatrix, -ipdOffset, isRightEye = false)
 
-        // Right Eye Viewport
+        // Right Eye Viewport (Right half of screen)
         GLES20.glViewport(screenWidth / 2, 0, screenWidth / 2, screenHeight)
-        renderEye(tempHeadMatrix, ipdOffset)
+        renderEye(tempHeadMatrix, ipdOffset, isRightEye = true)
     }
 
-    private fun renderEye(headRot: FloatArray, eyeOffset: Float) {
+    private fun renderEye(headRot: FloatArray, eyeOffset: Float, isRightEye: Boolean) {
         val aspect = 0.8f
         Matrix.perspectiveM(projMatrix, 0, 75f, aspect, 0.1f, 100f)
 
@@ -128,6 +129,11 @@ class VrSphereRenderer(
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, modelMatrix, 0)
 
         GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
+
+        // Adjust Texture Coordinate Scale & Offset for 3D Side-by-Side (SBS) videos
+        val uScale = if (projectionMode == VrProjectionMode.VR_180_SBS) 0.5f else 1.0f
+        val uOffset = if (projectionMode == VrProjectionMode.VR_180_SBS && isRightEye) 0.5f else 0.0f
+        GLES20.glUniform2f(texScaleOffsetHandle, uScale, uOffset)
 
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer)
@@ -162,9 +168,10 @@ class VrSphereRenderer(
             attribute vec2 aTexCoord;
             varying vec2 vTexCoord;
             uniform mat4 uMVPMatrix;
+            uniform vec2 uTexScaleOffset;
             void main() {
                 gl_Position = uMVPMatrix * aPosition;
-                vTexCoord = aTexCoord;
+                vTexCoord = vec2(aTexCoord.x * uTexScaleOffset.x + uTexScaleOffset.y, aTexCoord.y);
             }
         """.trimIndent()
 
@@ -190,6 +197,7 @@ class VrSphereRenderer(
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         texCoordHandle = GLES20.glGetAttribLocation(program, "aTexCoord")
         mvpMatrixHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix")
+        texScaleOffsetHandle = GLES20.glGetUniformLocation(program, "uTexScaleOffset")
     }
 
     private fun loadShader(type: Int, code: String): Int {
