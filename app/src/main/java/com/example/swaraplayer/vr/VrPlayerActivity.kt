@@ -12,6 +12,7 @@ import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.WindowManager
@@ -40,18 +41,30 @@ import androidx.media3.exoplayer.ExoPlayer
 @OptIn(UnstableApi::class)
 fun launchVrPlayer(
     context: Context,
-    videoUri: Uri,
+    videoUri: Uri?,
     videoTitle: String = "VR Video",
     positionMs: Long = 0L,
     vrMode: String = "360° VR",
 ) {
-    val intent = Intent(context, VrPlayerActivity::class.java).apply {
-        putExtra("extra_video_uri", videoUri.toString())
-        putExtra("extra_video_title", videoTitle)
-        putExtra("extra_position_ms", positionMs)
-        putExtra("extra_vr_mode", vrMode)
+    if (videoUri == null) {
+        Log.e("VR_CRASH", "Cannot launch VR Player: videoUri is null")
+        Toast.makeText(context, "Invalid video URI", Toast.LENGTH_SHORT).show()
+        return
     }
-    context.startActivity(intent)
+
+    try {
+        val intent = Intent(context, VrPlayerActivity::class.java).apply {
+            putExtra("extra_video_uri", videoUri.toString())
+            putExtra("extra_video_title", videoTitle)
+            putExtra("extra_position_ms", positionMs)
+            putExtra("extra_vr_mode", vrMode)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Log.e("VR_CRASH", "Failed to launch VrPlayerActivity", e)
+        Toast.makeText(context, "Unable to start VR Player: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
 }
 
 @UnstableApi
@@ -85,31 +98,53 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
         val startPosMs = intent.getLongExtra("extra_position_ms", 0L)
         val vrModeStr = intent.getStringExtra("extra_vr_mode") ?: "360° VR"
 
-        // Initialize Sensors safely
+        if (videoUriStr.isBlank()) {
+            Log.e("VR_CRASH", "Missing video URI extra in Intent")
+            Toast.makeText(this, "No video URI provided", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        val videoUri = try {
+            Uri.parse(videoUriStr)
+        } catch (e: Exception) {
+            Log.e("VR_CRASH", "Failed to parse video URI: $videoUriStr", e)
+            Toast.makeText(this, "Malformed video URI", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        // Initialize Sensors safely with null-check
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
         if (rotationSensor == null) {
+            Log.w("VR_CRASH", "Gyroscope sensor TYPE_ROTATION_VECTOR unavailable on this device")
             Toast.makeText(this, "Gyroscope sensor unavailable on this device", Toast.LENGTH_SHORT).show()
         }
 
-        // Initialize ExoPlayer
-        val audioAttributes = AudioAttributes.Builder()
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .setUsage(C.USAGE_MEDIA)
-            .build()
+        // Initialize ExoPlayer with try-catch guard
+        try {
+            val audioAttributes = AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setUsage(C.USAGE_MEDIA)
+                .build()
 
-        exoPlayer = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build().apply {
-                if (videoUriStr.isNotBlank()) {
-                    setMediaItem(MediaItem.fromUri(Uri.parse(videoUriStr)))
+            exoPlayer = ExoPlayer.Builder(this)
+                .setAudioAttributes(audioAttributes, true)
+                .setHandleAudioBecomingNoisy(true)
+                .build().apply {
+                    setMediaItem(MediaItem.fromUri(videoUri))
                     prepare()
                     if (startPosMs > 0) seekTo(startPosMs)
                     playWhenReady = true
                 }
-            }
+        } catch (e: Exception) {
+            Log.e("VR_CRASH", "Failed to initialize ExoPlayer in VR Mode", e)
+            Toast.makeText(this, "Failed to start VR video engine: ${e.message}", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
 
         setContent {
             Box(
@@ -127,7 +162,15 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                         }
                     },
                     onSurfaceTextureReady = { surfaceTexture ->
-                        exoPlayer?.setVideoSurface(Surface(surfaceTexture))
+                        // Crucial fix: surfaceTexture is created on GLThread, dispatch setVideoSurface to Main UI Thread!
+                        runOnUiThread {
+                            try {
+                                val surface = Surface(surfaceTexture)
+                                exoPlayer?.setVideoSurface(surface)
+                            } catch (e: Exception) {
+                                Log.e("VR_CRASH", "Failed to set ExoPlayer video surface", e)
+                            }
+                        }
                     },
                 )
             }
@@ -149,7 +192,11 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onDestroy() {
-        exoPlayer?.release()
+        try {
+            exoPlayer?.release()
+        } catch (e: Exception) {
+            Log.e("VR_CRASH", "Error releasing ExoPlayer in onDestroy", e)
+        }
         exoPlayer = null
         super.onDestroy()
     }
