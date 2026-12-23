@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Rational
@@ -31,6 +32,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -338,9 +340,13 @@ fun ProVideoPlayer(
         }
     }
 
-    // System UI Immersive Mode (Hide System Bars with Transient Swipe)
+    // System UI Immersive Mode & Display Cutout Notch (Hide System Bars with Transient Swipe)
     DisposableEffect(showControls) {
         activity?.window?.let { window ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.attributes.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             if (!showControls) {
                 controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -739,7 +745,7 @@ fun ProVideoPlayer(
                 color = Color.Black.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(12.dp),
                 shadowElevation = 0.dp,
-                modifier = Modifier.clickable(enabled = false) {}, // Intercept clicks so touches don't pass through to player gestures
+                modifier = Modifier.clickable(enabled = false) {}, // Prevent gesture pass-through
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
