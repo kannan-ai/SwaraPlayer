@@ -24,14 +24,52 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CenterFocusWeak
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -39,8 +77,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.swaraplayer.ui.components.formatTime
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @OptIn(UnstableApi::class)
 fun launchVrPlayer(
@@ -99,6 +141,7 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
         }
 
         videoUriStr = intent.getStringExtra("extra_video_uri") ?: ""
+        val videoTitle = intent.getStringExtra("extra_video_title") ?: "VR Video"
         val startPosMs = intent.getLongExtra("extra_position_ms", 0L)
         val vrModeStr = intent.getStringExtra("extra_vr_mode") ?: "360° VR"
 
@@ -151,6 +194,31 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
         }
 
         setContent {
+            var showOsd by remember { mutableStateOf(true) }
+            var isPlayingState by remember { mutableStateOf(true) }
+            var currentPosMs by remember { mutableLongStateOf(0L) }
+            var totalDurationMs by remember { mutableLongStateOf(0L) }
+
+            // Polling Ticker to update position slider in real-time
+            LaunchedEffect(Unit) {
+                while (true) {
+                    exoPlayer?.let { p ->
+                        isPlayingState = p.isPlaying
+                        currentPosMs = p.currentPosition.coerceAtLeast(0L)
+                        totalDurationMs = p.duration.coerceAtLeast(0L)
+                    }
+                    delay(250)
+                }
+            }
+
+            // Auto-hide OSD timer
+            LaunchedEffect(showOsd) {
+                if (showOsd) {
+                    delay(3500L)
+                    showOsd = false
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -176,14 +244,141 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                         }
                     },
                     onTap = {
+                        showOsd = !showOsd
+                    },
+                    onDoubleTapSide = { isRight ->
                         exoPlayer?.let { p ->
-                            if (p.isPlaying) p.pause() else p.play()
+                            val delta = if (isRight) 10000L else -10000L
+                            val target = (p.currentPosition + delta).coerceIn(0L, p.duration.coerceAtLeast(0L))
+                            p.seekTo(target)
+                            currentPosMs = target
+                            showOsd = true
                         }
                     },
-                    onDoubleTap = {
+                    onCenterTap = {
                         vrRenderer?.resetRecenterRequested = true
+                        Toast.makeText(this@VrPlayerActivity, "Recensored VR View", Toast.LENGTH_SHORT).show()
                     },
                 )
+
+                // Minimalist On-Screen Overlay OSD (Auto-hiding Seekbar & Play/Pause controls)
+                AnimatedVisibility(
+                    visible = showOsd,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(24.dp),
+                    ) {
+                        // Top Bar: Back & Title
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopStart),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { finish() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(videoTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        // Center Controls: Rewind (-10s), Play/Pause, Fast Forward (+10s), Recenter
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            IconButton(onClick = {
+                                exoPlayer?.let { p ->
+                                    val target = (p.currentPosition - 10000L).coerceAtLeast(0L)
+                                    p.seekTo(target)
+                                    currentPosMs = target
+                                }
+                            }) {
+                                Icon(Icons.Default.FastRewind, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE57A22))
+                                    .clickable {
+                                        exoPlayer?.let { p ->
+                                            if (p.isPlaying) {
+                                                p.pause()
+                                                isPlayingState = false
+                                            } else {
+                                                p.play()
+                                                isPlayingState = true
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlayingState) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Play/Pause",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                            }
+
+                            IconButton(onClick = {
+                                exoPlayer?.let { p ->
+                                    val target = (p.currentPosition + 10000L).coerceIn(0L, p.duration.coerceAtLeast(0L))
+                                    p.seekTo(target)
+                                    currentPosMs = target
+                                }
+                            }) {
+                                Icon(Icons.Default.FastForward, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                            }
+
+                            IconButton(onClick = {
+                                vrRenderer?.resetRecenterRequested = true
+                                Toast.makeText(this@VrPlayerActivity, "Recensored VR Orientation", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Default.CenterFocusWeak, contentDescription = "Recenter", tint = Color(0xFFE57A22), modifier = Modifier.size(32.dp))
+                            }
+                        }
+
+                        // Bottom Timeline Slider & Timestamps
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter),
+                        ) {
+                            Slider(
+                                value = if (totalDurationMs > 0) currentPosMs.toFloat() / totalDurationMs else 0f,
+                                onValueChange = { frac ->
+                                    val target = (frac * totalDurationMs).toLong()
+                                    currentPosMs = target
+                                    exoPlayer?.seekTo(target)
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFFE57A22),
+                                    activeTrackColor = Color(0xFFE57A22),
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(formatTime(currentPosMs), color = Color.White, fontSize = 12.sp)
+                                Text(formatTime(totalDurationMs), color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -230,6 +425,16 @@ class VrPlayerActivity : ComponentActivity(), SensorEventListener {
                 if (player.isPlaying) player.pause() else player.play()
                 true
             }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                val target = (player.currentPosition + 10000L).coerceIn(0L, player.duration.coerceAtLeast(0L))
+                player.seekTo(target)
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
+                player.seekTo(target)
+                true
+            }
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 super.onKeyDown(keyCode, event)
             }
@@ -244,7 +449,8 @@ fun VrGLSurfaceView(
     onRendererCreated: (VrSphereRenderer) -> Unit,
     onSurfaceTextureReady: (SurfaceTexture) -> Unit,
     onTap: () -> Unit,
-    onDoubleTap: () -> Unit,
+    onDoubleTapSide: (isRight: Boolean) -> Unit,
+    onCenterTap: () -> Unit,
 ) {
     val context = LocalContext.current
     val renderer = remember {
@@ -261,7 +467,14 @@ fun VrGLSurfaceView(
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                onDoubleTap()
+                val width = context.resources.displayMetrics.widthPixels
+                if (e.x < width * 0.35f) {
+                    onDoubleTapSide(false) // Rewind -10s
+                } else if (e.x > width * 0.65f) {
+                    onDoubleTapSide(true) // Fast-Forward +10s
+                } else {
+                    onCenterTap() // Recenter orientation
+                }
                 return true
             }
         })
